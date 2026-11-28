@@ -34,7 +34,7 @@ async function currentTotal(){
 async function callAI(provider,prompt){
  const signal=AbortSignal.timeout(22000);
  if(provider==="gemini"&&process.env.GEMINI_API_KEY){
-  const model=process.env.GEMINI_MODEL||"gemini-3.8-flash";
+  const model=process.env.GEMINI_MODEL||"gemini-2.0-flash";
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:.2,maxOutputTokens:900}}),signal});
   const j=await r.json();if(!r.ok)throw Error(j.error?.message||`Gemini ${r.status}`);return j.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\n").trim()||"";
  }
@@ -137,7 +137,7 @@ export default async function handler(req){
    const mime=String(body.mime||"image/jpeg");
    if(!process.env.GEMINI_API_KEY)return reply({error:"Fitur baca gambar perlu GEMINI_API_KEY diisi di Environment Variables Netlify."},503);
    try{
-    const model=process.env.GEMINI_VISION_MODEL||process.env.GEMINI_MODEL||"gemini-3.8-flash";
+    const model=process.env.GEMINI_VISION_MODEL||process.env.GEMINI_MODEL||"gemini-2.0-flash";
     const prompt=`Ini screenshot soal ujian dari layar HP lain. Baca semua teks pada gambar dengan teliti. Bedakan mana kalimat SOAL (pertanyaan) dan mana PILIHAN JAWABAN bila ada (pilihan ganda atau esai). Tentukan jawaban yang paling tepat dan tulis penjelasan singkat kenapa itu jawabannya. Balas HANYA dalam format JSON persis seperti ini, tanpa teks lain: {"soal":"...","pilihan":["..."],"jawaban":"...","penjelasan":"..."}. Kosongkan array "pilihan" jika soal esai/tidak berpilihan ganda. Jika gambar tidak memuat soal yang bisa dibaca sama sekali, balas {"soal":null}.`;
     const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:image}}]}],generationConfig:{temperature:.1,maxOutputTokens:700,responseMimeType:"application/json"}}),signal:AbortSignal.timeout(25000)});
     const j=await r.json();if(!r.ok)throw Error(j.error?.message||`Gemini ${r.status}`);
