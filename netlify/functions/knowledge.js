@@ -34,7 +34,7 @@ async function currentTotal(){
 async function callAI(provider,prompt){
  const signal=AbortSignal.timeout(22000);
  if(provider==="gemini"&&process.env.GEMINI_API_KEY){
-  const model=process.env.GEMINI_MODEL||"gemini-2.0-flash";
+  const model=process.env.GEMINI_MODEL||"gemini-3.8-flash";
   const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:.2,maxOutputTokens:900}}),signal});
   const j=await r.json();if(!r.ok)throw Error(j.error?.message||`Gemini ${r.status}`);return j.candidates?.[0]?.content?.parts?.map(p=>p.text||"").join("\n").trim()||"";
  }
@@ -83,8 +83,17 @@ export default async function handler(req){
 
   if(action==="search"){
    const query=String(body.query||"").trim();if(!query)return reply({results:[]});
-   const {data:rows}=await sb(`questions?select=id,question,answer,updated_at&search_vec=plfts(simple).${encodeURIComponent(query)}&limit=20`);
-   return reply({results:rows||[],searched:(rows||[]).length});
+   // OR + prefix match (any term, or the start of it) instead of requiring every word -
+   // this is what makes partial/looser queries still surface relevant soal.
+   const terms=[...new Set(query.toLowerCase().normalize("NFKC").split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>1))].slice(0,8);
+   if(!terms.length)return reply({results:[]});
+   const tsq=terms.map(t=>t+":*").join(" | ");
+   const {data:rows}=await sb(`questions?select=id,question,answer,updated_at&search_vec=fts(simple).${encodeURIComponent(tsq)}&limit=300`);
+   const list=rows||[];
+   // Re-rank by how many of the typed words actually appear in the question text,
+   // so results with more matching words float to the top (shown as % match on screen).
+   const scored=list.map(r=>{const qText=r.question.toLowerCase();let matched=0;for(const t of terms)if(qText.includes(t))matched++;return {...r,score:matched/terms.length};}).sort((a,b)=>b.score-a.score).slice(0,30);
+   return reply({results:scored,searched:list.length});
   }
 
   if(action==="list"){
@@ -137,7 +146,7 @@ export default async function handler(req){
    const mime=String(body.mime||"image/jpeg");
    if(!process.env.GEMINI_API_KEY)return reply({error:"Fitur baca gambar perlu GEMINI_API_KEY diisi di Environment Variables Netlify."},503);
    try{
-    const model=process.env.GEMINI_VISION_MODEL||process.env.GEMINI_MODEL||"gemini-2.0-flash";
+    const model=process.env.GEMINI_VISION_MODEL||process.env.GEMINI_MODEL||"gemini-3.8-flash";
     const prompt=`Ini screenshot soal ujian dari layar HP lain. Baca semua teks pada gambar dengan teliti. Bedakan mana kalimat SOAL (pertanyaan) dan mana PILIHAN JAWABAN bila ada (pilihan ganda atau esai). Tentukan jawaban yang paling tepat dan tulis penjelasan singkat kenapa itu jawabannya. Balas HANYA dalam format JSON persis seperti ini, tanpa teks lain: {"soal":"...","pilihan":["..."],"jawaban":"...","penjelasan":"..."}. Kosongkan array "pilihan" jika soal esai/tidak berpilihan ganda. Jika gambar tidak memuat soal yang bisa dibaca sama sekali, balas {"soal":null}.`;
     const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:image}}]}],generationConfig:{temperature:.1,maxOutputTokens:700,responseMimeType:"application/json"}}),signal:AbortSignal.timeout(25000)});
     const j=await r.json();if(!r.ok)throw Error(j.error?.message||`Gemini ${r.status}`);
