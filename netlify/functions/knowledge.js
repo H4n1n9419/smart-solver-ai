@@ -88,11 +88,11 @@ export default async function handler(req){
    const terms=[...new Set(query.toLowerCase().normalize("NFKC").split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>1))].slice(0,8);
    if(!terms.length)return reply({results:[]});
    const tsq=terms.map(t=>t+":*").join(" | ");
-   const {data:rows}=await sb(`questions?select=id,question,answer,updated_at&search_vec=fts(simple).${encodeURIComponent(tsq)}&limit=300`);
+   const {data:rows}=await sb(`questions?select=id,question,answer,updated_at&search_vec=fts(simple).${encodeURIComponent(tsq)}&limit=80`);
    const list=rows||[];
    // Re-rank by how many of the typed words actually appear in the question text,
    // so results with more matching words float to the top (shown as % match on screen).
-   const scored=list.map(r=>{const qText=r.question.toLowerCase();let matched=0;for(const t of terms)if(qText.includes(t))matched++;return {...r,score:matched/terms.length};}).sort((a,b)=>b.score-a.score).slice(0,30);
+   const scored=list.map(r=>{const qText=r.question.toLowerCase();let matched=0;for(const t of terms)if(qText.includes(t))matched++;return {...r,score:matched/terms.length};}).sort((a,b)=>b.score-a.score).slice(0,20);
    return reply({results:scored,searched:list.length});
   }
 
