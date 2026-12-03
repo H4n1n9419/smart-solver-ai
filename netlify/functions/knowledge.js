@@ -83,9 +83,16 @@ export default async function handler(req){
 
   if(action==="search"){
    const query=String(body.query||"").trim();if(!query)return reply({results:[]});
-   // OR + prefix match (any term, or the start of it) instead of requiring every word -
-   // this is what makes partial/looser queries still surface relevant soal.
-   const terms=[...new Set(query.toLowerCase().normalize("NFKC").split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>1))].slice(0,8);
+   const normQuery=query.toLowerCase().normalize("NFKC").replace(/\s+/g," ").trim();
+   // 1) Exact-phrase attempt first: words in the SAME ORDER, like the real soal pasted
+   //    verbatim. This is what should win when the soal really is in the bank.
+   try{
+    const {data:exact}=await sb(`questions?select=id,question,answer,updated_at&search_vec=phfts(simple).${encodeURIComponent(normQuery)}&limit=5`);
+    if(exact&&exact.length)return reply({results:exact.map(r=>({...r,score:1})),searched:exact.length,matchType:"exact"});
+   }catch{/* fall through to the looser keyword search below */}
+   // 2) Fallback: OR + prefix match (any term, or the start of it) instead of requiring
+   //    every word - this is what makes partial/looser queries still surface candidates.
+   const terms=[...new Set(normQuery.split(/[^\p{L}\p{N}]+/u).filter(x=>x.length>1))].slice(0,8);
    if(!terms.length)return reply({results:[]});
    const tsq=terms.map(t=>t+":*").join(" | ");
    const {data:rows}=await sb(`questions?select=id,question,answer,updated_at&search_vec=fts(simple).${encodeURIComponent(tsq)}&limit=80`);
@@ -93,7 +100,7 @@ export default async function handler(req){
    // Re-rank by how many of the typed words actually appear in the question text,
    // so results with more matching words float to the top (shown as % match on screen).
    const scored=list.map(r=>{const qText=r.question.toLowerCase();let matched=0;for(const t of terms)if(qText.includes(t))matched++;return {...r,score:matched/terms.length};}).sort((a,b)=>b.score-a.score).slice(0,20);
-   return reply({results:scored,searched:list.length});
+   return reply({results:scored,searched:list.length,matchType:"keyword"});
   }
 
   if(action==="list"){
